@@ -3,8 +3,13 @@ import torch.nn.functional as F
 import torch
 import math
 import collections
-from fastNLP import seq_len_to_mask
-from utils import print_info, size2MB,MyDropout
+from .module_utils import print_info, size2MB, MyDropout
+
+def seq_len_to_mask(seq_len, max_len=None):
+    if max_len is None:
+        max_len = seq_len.max()
+    rng = torch.arange(max_len, device=seq_len.device)
+    return rng.unsqueeze(0) < seq_len.unsqueeze(1)
 def get_embedding(max_seq_len, embedding_dim, padding_idx=None, rel_pos_init=0):
     """Build sinusoidal embeddings.
     This matches the implementation in tensor2tensor, but differs slightly
@@ -89,10 +94,15 @@ class Four_Pos_Fusion_Embedding(nn.Module):
         # rel_distance_flat = rel_distance.view(-1)
         # rel_pos_embedding_flat = self.pe[rel_distance_flat+self.max_seq_len]
         # rel_pos_embedding = rel_pos_embedding_flat.view(size=[max_seq_len,max_seq_len,self.hidden_size])
-        pe_ss = self.pe_ss[(pos_ss).view(-1)+self.max_seq_len].view(size=[batch,max_seq_len,max_seq_len,-1])
-        pe_se = self.pe_se[(pos_se).view(-1) + self.max_seq_len].view(size=[batch, max_seq_len, max_seq_len, -1])
-        pe_es = self.pe_es[(pos_es).view(-1) + self.max_seq_len].view(size=[batch, max_seq_len, max_seq_len, -1])
-        pe_ee = self.pe_ee[(pos_ee).view(-1) + self.max_seq_len].view(size=[batch, max_seq_len, max_seq_len, -1])
+        dev = pos_s.device
+        pe_ss = self.pe_ss.to(dev)
+        pe_se = self.pe_se.to(dev)
+        pe_es = self.pe_es.to(dev)
+        pe_ee = self.pe_ee.to(dev)
+        pe_ss = pe_ss[(pos_ss).view(-1)+self.max_seq_len].view(size=[batch,max_seq_len,max_seq_len,-1])
+        pe_se = pe_se[(pos_se).view(-1) + self.max_seq_len].view(size=[batch, max_seq_len, max_seq_len, -1])
+        pe_es = pe_es[(pos_es).view(-1) + self.max_seq_len].view(size=[batch, max_seq_len, max_seq_len, -1])
+        pe_ee = pe_ee[(pos_ee).view(-1) + self.max_seq_len].view(size=[batch, max_seq_len, max_seq_len, -1])
 
         # print('pe_ss:{}'.format(pe_ss.size()))
 
@@ -898,6 +908,9 @@ class Positionwise_FeedForward(nn.Module):
 
         if dropout == None:
             dropout = collections.defaultdict(int)
+        # ensure secondary FF dropout key exists; default to same as ff
+        if 'ff_2' not in dropout:
+            dropout['ff_2'] = dropout.get('ff', 0.0)
 
         self.dropout = MyDropout(dropout['ff'])
         self.dropout_2 = MyDropout(dropout['ff_2'])
@@ -1290,8 +1303,6 @@ class Transformer_Encoder(nn.Module):
         output = self.layer_preprocess(output)
 
         return output
-
-
 
 
 
